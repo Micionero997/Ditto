@@ -75,7 +75,7 @@ Type=Application
 Name=$nome
 Comment=App Android (Ditto)
 Icon=$icona
-Exec=ditto run $pkg
+Exec=/usr/bin/ditto run $pkg
 Categories=Ditto;
 StartupNotify=true
 DESKTOP

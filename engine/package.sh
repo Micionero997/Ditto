@@ -64,6 +64,10 @@ cat >"$STAGE/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e
 ldconfig
+# Elimina la vecchia versione di prova basata su Waydroid, che avrebbe la precedenza.
+if [ -f /usr/local/bin/ditto ] && grep -q waydroid /usr/local/bin/ditto 2>/dev/null; then
+  rm -f /usr/local/bin/ditto /usr/local/share/applications/ditto.desktop
+fi
 update-desktop-database -q /usr/share/applications 2>/dev/null || true
 gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 # Rende Ditto il programma predefinito per i file .apk.
