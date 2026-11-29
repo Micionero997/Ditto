@@ -19,4 +19,6 @@ riallinearsi agli aggiornamenti di ATL.
 
 ## Modifiche di Ditto
 
-Nessuna per ora.
+- `patches/art/0001-liblog-build-with-gcc-13.patch`: corregge `fake_log_device.c` di art_standalone, che usa sintassi C troppo recente per gcc 13 (il compilatore di Mint 22 / Ubuntu 24.04).
+- `build.sh` compila libunwind 1.8.1, perché Mint 22 fornisce la 1.6 e bionic_translation richiede almeno la 1.8.
+- Il codice in `engine/atl` e `engine/bionic` non è stato ancora modificato.
