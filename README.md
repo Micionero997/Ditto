@@ -1,46 +1,52 @@
 # Ditto
 
-Installa le app Android su Linux con un doppio click sul file `.apk`, con i servizi Google
-forniti da microG in un ambiente isolato dal resto del sistema.
+Apre le app Android su Linux con un doppio click sul file `.apk`, come normali programmi:
+ogni app ha la sua finestra, senza emulatore, senza contenitore e senza un sistema Android acceso.
 
-**Stato: prima versione di prova. Funziona il doppio click, microG non è ancora incluso.**
+**Stato: prima versione di prova.** Funzionano soprattutto app e giochi semplici. I servizi
+Google (microG) non sono ancora supportati.
 
-## Obiettivo
+## Come funziona
 
-- Doppio click su un `.apk` e l'app si installa e compare nel menu
-- microG già configurato: login Google, notifiche push, posizione
-- Android gira in un contenitore separato dai tuoi file
-- Pacchetto `.deb` per Linux Mint, Ubuntu e Debian
+Ditto usa come motore un fork interno di [Android Translation Layer](https://gitlab.com/android_translation_layer/android_translation_layer),
+che è per Android quello che Wine è per Windows: traduce al volo le richieste dell'app in
+richieste per Linux. Il codice del motore è in [`engine/`](engine/UPSTREAM.md).
 
-## Piano
+## Installazione
 
-1. Prova di fattibilità: [docs/fattibilita.md](docs/fattibilita.md)
-2. Doppio click sui file `.apk` e icone nel menu
-3. microG preconfigurato
-4. Pacchetto `.deb` e pagina di download
-
-## Installazione (versione di prova)
+Scarica il file `ditto_X.Y.Z_amd64.deb` e fai doppio click per installarlo, oppure da terminale:
 
 ```bash
-sudo apt install -y git
-git clone https://github.com/Micionero997/Ditto.git
-cd Ditto
-sudo bash install.sh
+sudo apt install ./ditto_0.1.0_amd64.deb
 ```
 
-L'installatore scarica il motore Android (circa 1 GB) e associa i file `.apk` a Ditto.
-Poi basta un doppio click su un file `.apk`. La prima volta Android impiega circa un minuto
-ad accendersi. Se qualcosa va storto, i dettagli sono in `~/.local/state/ditto/ditto.log`.
+Funziona su Linux Mint 22 e Ubuntu 24.04 (processori Intel/AMD a 64 bit).
+Poi basta un doppio click su un file `.apk`: l'app si apre e viene aggiunta al menu.
 
-## Controlla se il tuo PC è compatibile
+Da terminale:
 
 ```bash
-bash scripts/ditto-check.sh
+ditto open app.apk       # installa e avvia
+ditto list               # elenca le app installate
+ditto run PACCHETTO      # avvia un'app installata
+ditto remove PACCHETTO   # disinstalla
 ```
 
-Lo script legge soltanto, non modifica nulla.
+Se un'app non parte, i dettagli tecnici sono in `~/.local/state/ditto/`.
+
+## Limiti attuali
+
+- Molte app comuni non partono ancora: il motore non implementa tutte le funzioni di Android.
+- Le app che contengono codice solo per processori ARM non funzionano su PC Intel/AMD.
+- Niente servizi Google per ora (login, notifiche push, mappe).
+
+## Compilare da zero
+
+```bash
+sudo bash engine/build.sh      # circa un'ora
+sudo bash engine/package.sh    # crea dist/ditto_X.Y.Z_amd64.deb
+```
 
 ## Licenza
 
-GPL-3.0. Ditto usa [Waydroid](https://waydro.id) come motore e [microG](https://microg.org)
-per i servizi Google.
+GPL-3.0. Il motore deriva da Android Translation Layer (GPL-3.0).

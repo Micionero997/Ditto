@@ -1,5 +1,8 @@
 # Passo 1: prova di fattibilità
 
+> **Nota:** questo documento descrive il primo approccio, basato su Waydroid, poi abbandonato.
+> Ditto ora usa un fork di Android Translation Layer: vedi [engine/UPSTREAM.md](../engine/UPSTREAM.md).
+
 Stato: analisi fatta a tavolino, da confermare con una prova su un vero PC con Linux Mint.
 
 ## In breve

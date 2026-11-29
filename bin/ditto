@@ -1,29 +1,28 @@
 #!/usr/bin/env bash
-# Ditto - app Android su Linux con un doppio click.
+# Ditto - app Android su Linux con un doppio click, senza emulatore.
 # Uso:
-#   ditto open FILE.apk   installa un'app e la avvia (e' quello che fa il doppio click)
-#   ditto launch PACCHETTO   avvia un'app gia' installata
-#   ditto show            apre la schermata di Android
-#   ditto list            elenca le app installate
-#   ditto remove PACCHETTO   disinstalla un'app
-#   ditto stop            spegne Android
+#   ditto open FILE.apk    installa un'app e la avvia (e' quello che fa il doppio click)
+#   ditto run PACCHETTO    avvia un'app gia' installata
+#   ditto list             elenca le app installate
+#   ditto remove PACCHETTO disinstalla un'app (con --dati cancella anche i suoi dati)
 
 set -u
 
-APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+DATI="${XDG_DATA_HOME:-$HOME/.local/share}"
+APPS_DIR="$DATI/applications"
+DITTO_DIR="$DATI/ditto"
+APK_DIR="$DITTO_DIR/apps"
+ICON_DIR="$DITTO_DIR/icons"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/ditto"
-LOG="$LOG_DIR/ditto.log"
-BOOT_TIMEOUT="${DITTO_BOOT_TIMEOUT:-120}"
-INSTALL_TIMEOUT="${DITTO_INSTALL_TIMEOUT:-90}"
+MOTORE="${DITTO_ENGINE:-android-translation-layer}"
+export ANDROID_APP_DATA_DIR="${ANDROID_APP_DATA_DIR:-$DITTO_DIR/data}"
 
-mkdir -p "$LOG_DIR" "$APPS_DIR"
+mkdir -p "$APPS_DIR" "$APK_DIR" "$ICON_DIR" "$LOG_DIR" "$ANDROID_APP_DATA_DIR"
 
-log() { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
+ha_schermo() { [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }
 
-# Messaggi all'utente: finestra grafica se possibile, altrimenti terminale.
 avvisa() {
-  log "INFO: $*"
-  if command -v notify-send >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  if ha_schermo && command -v notify-send >/dev/null 2>&1; then
     notify-send -a Ditto -i ditto "Ditto" "$*" || true
   else
     echo "$*"
@@ -31,89 +30,77 @@ avvisa() {
 }
 
 errore() {
-  log "ERRORE: $*"
-  if command -v zenity >/dev/null 2>&1 && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-    zenity --error --title="Ditto" --width=420 --text="$*" 2>/dev/null || true
+  if ha_schermo && command -v zenity >/dev/null 2>&1; then
+    zenity --error --title="Ditto" --width=440 --text="$*" 2>/dev/null || true
   else
-    echo "Errore: $*" >&2
+    printf 'Errore: %b\n' "$*" >&2
   fi
   exit 1
 }
 
-serve_waydroid() {
-  command -v waydroid >/dev/null 2>&1 ||
-    errore "Il motore Android non e' installato. Esegui prima l'installatore di Ditto (install.sh)."
+serve_motore() {
+  command -v "$MOTORE" >/dev/null 2>&1 ||
+    errore "Il motore di Ditto non e' installato. Reinstalla il pacchetto ditto."
 }
 
-sessione_attiva() {
-  waydroid status 2>/dev/null | grep -Eq '^Session:[[:space:]]+RUNNING'
+# Legge dal file .apk: nome del pacchetto, nome dell'app e percorso dell'icona.
+leggi_apk() {
+  local apk="$1" info
+  APK_PKG=""; APK_NOME=""; APK_ICONA=""
+  command -v aapt >/dev/null 2>&1 || return 0
+  info="$(aapt dump badging "$apk" 2>/dev/null)" || return 0
+  APK_PKG="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$info" | head -n1)"
+  APK_NOME="$(sed -n "s/^application-label-it:'\(.*\)'$/\1/p" <<<"$info" | head -n1)"
+  [ -n "$APK_NOME" ] || APK_NOME="$(sed -n "s/^application-label:'\(.*\)'$/\1/p" <<<"$info" | head -n1)"
+  # Tra le icone disponibili prende quella PNG a risoluzione piu' alta.
+  APK_ICONA="$(sed -n "s/^application-icon-\([0-9]*\):'\(.*\)'$/\1 \2/p" <<<"$info" |
+    grep -Ei '\.(png|webp)$' | sort -n | tail -n1 | cut -d' ' -f2-)"
 }
 
-android_pronto() {
-  [ "$(waydroid prop get sys.boot_completed 2>/dev/null | tr -d '[:space:]')" = "1" ]
+estrai_icona() {
+  local apk="$1" pkg="$2" interno="$3" ext dest
+  [ -n "$interno" ] || return 1
+  ext="${interno##*.}"
+  dest="$ICON_DIR/$pkg.$ext"
+  unzip -p "$apk" "$interno" >"$dest" 2>/dev/null && [ -s "$dest" ] || { rm -f "$dest"; return 1; }
+  printf '%s' "$dest"
 }
 
-# Avvia Android se non e' gia' acceso e aspetta che sia pronto.
-# Su X11 (Linux Mint) lo apre dentro "cage", una finestra Wayland annidata.
-avvia_android() {
-  if ! sessione_attiva; then
-    log "Avvio la sessione Android (sessione grafica: ${XDG_SESSION_TYPE:-?})"
-    if [ -n "${WAYLAND_DISPLAY:-}" ]; then
-      setsid waydroid show-full-ui >>"$LOG" 2>&1 &
-    elif command -v cage >/dev/null 2>&1; then
-      setsid cage -- waydroid show-full-ui >>"$LOG" 2>&1 &
-    elif command -v weston >/dev/null 2>&1; then
-      setsid weston --shell=kiosk-shell.so -- waydroid show-full-ui >>"$LOG" 2>&1 &
-    else
-      errore "Manca il programma 'cage', che serve per mostrare Android su questo desktop. Riesegui l'installatore di Ditto."
-    fi
-    avvisa "Sto accendendo Android, ci vuole circa un minuto..."
-  fi
-
-  local atteso=0
-  until sessione_attiva && android_pronto; do
-    sleep 2
-    atteso=$((atteso + 2))
-    if [ "$atteso" -ge "$BOOT_TIMEOUT" ]; then
-      errore "Android non si e' avviato entro $BOOT_TIMEOUT secondi. Dettagli in: $LOG"
-    fi
-  done
-  log "Android pronto dopo ${atteso}s"
-}
-
-elenco_pacchetti() {
-  waydroid app list 2>/dev/null | awk '/^packageName:/ {print $2}' | sort -u
-}
-
-# Crea la voce nel menu per un'app, copiando nome e icona da quella generata dal motore.
-crea_icona() {
-  local pkg="$1"
-  local orig="$APPS_DIR/waydroid.$pkg.desktop"
+crea_voce_menu() {
+  local pkg="$1" nome="$2" icona="$3"
   local dest="$APPS_DIR/ditto.$pkg.desktop"
-  local nome="$pkg" icona="ditto"
-
-  if [ -f "$orig" ]; then
-    nome="$(sed -n 's/^Name=//p' "$orig" | head -n1)"
-    icona="$(sed -n 's/^Icon=//p' "$orig" | head -n1)"
-    # Nasconde la voce originale: su X11 non funzionerebbe e sarebbe un doppione.
-    grep -q '^NoDisplay=' "$orig" || printf 'NoDisplay=true\n' >>"$orig"
-  fi
-  [ -n "$nome" ] || nome="$pkg"
-  [ -n "$icona" ] || icona="ditto"
-
   cat >"$dest" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=$nome
 Comment=App Android (Ditto)
 Icon=$icona
-Exec=ditto launch $pkg
-Categories=Ditto;Android;
-StartupNotify=false
+Exec=/usr/bin/ditto run $pkg
+Categories=Ditto;
+StartupNotify=true
 DESKTOP
   chmod +x "$dest"
   command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APPS_DIR" >/dev/null 2>&1
-  printf '%s' "$nome"
+  return 0
+}
+
+avvia_app() {
+  local pkg="$1"
+  local apk="$APK_DIR/$pkg.apk" log="$LOG_DIR/$pkg.log" inizio fine stato
+  [ -f "$apk" ] || errore "L'app $pkg non e' installata."
+  serve_motore
+  # Su X11 (Linux Mint) GTK deve usare EGL, altrimenti la grafica delle app non funziona.
+  if [ -z "${WAYLAND_DISPLAY:-}" ]; then
+    export GDK_DEBUG="${GDK_DEBUG:+$GDK_DEBUG,}gl-egl"
+  fi
+  inizio="$(date +%s)"
+  "$MOTORE" "$apk" >"$log" 2>&1
+  stato=$?
+  fine="$(date +%s)"
+  # Se l'app si chiude con un errore, o subito, quasi certamente non e' ancora compatibile.
+  if [ "$stato" -ne 0 ] || [ $((fine - inizio)) -lt 3 ]; then
+    errore "Questa app non e' ancora compatibile con Ditto (si e' chiusa da sola).\n\nDettagli tecnici in:\n$log"
+  fi
 }
 
 cmd_open() {
@@ -124,84 +111,47 @@ cmd_open() {
     *.apk | *.APK) ;;
     *) errore "Questo non e' un file .apk: $apk" ;;
   esac
-  apk="$(readlink -f "$apk")"
+  unzip -l "$apk" >/dev/null 2>&1 || errore "Il file .apk e' rovinato o incompleto: $apk"
 
-  serve_waydroid
-  avvia_android
+  leggi_apk "$apk"
+  local pkg="$APK_PKG" nome="$APK_NOME" icona
+  # Senza aapt uso il nome del file come identificativo.
+  [ -n "$pkg" ] || pkg="$(basename "${apk%.*}" | tr -c 'A-Za-z0-9._\n' '_')"
+  [ -n "$nome" ] || nome="$pkg"
+  icona="$(estrai_icona "$apk" "$pkg" "$APK_ICONA")" || icona="ditto"
 
-  local prima dopo nuovo atteso=0
-  prima="$(elenco_pacchetti)"
-  log "Installo $apk"
-  avvisa "Installo $(basename "$apk")..."
-  waydroid app install "$apk" >>"$LOG" 2>&1 ||
-    errore "L'installazione non e' riuscita. Dettagli in: $LOG"
-
-  # L'installazione avviene in background: aspetto che compaia la nuova app.
-  nuovo=""
-  while [ -z "$nuovo" ] && [ "$atteso" -lt "$INSTALL_TIMEOUT" ]; do
-    sleep 2
-    atteso=$((atteso + 2))
-    dopo="$(elenco_pacchetti)"
-    nuovo="$(comm -13 <(printf '%s\n' "$prima") <(printf '%s\n' "$dopo") | grep -v '^$' | head -n1)"
-  done
-
-  if [ -z "$nuovo" ]; then
-    # Nessuna app nuova: di solito e' un aggiornamento di un'app gia' presente.
-    avvisa "Fatto. Se era un aggiornamento, l'app e' gia' nel menu."
-    return 0
-  fi
-
-  local nome
-  nome="$(crea_icona "$nuovo")"
+  cp -f "$apk" "$APK_DIR/$pkg.apk" || errore "Non riesco a copiare l'app in $APK_DIR"
+  crea_voce_menu "$pkg" "$nome" "$icona"
   avvisa "$nome e' installata e ora si trova nel menu."
-  waydroid app launch "$nuovo" >>"$LOG" 2>&1 || log "Avvio di $nuovo non riuscito"
-}
-
-cmd_launch() {
-  local pkg="${1:-}"
-  [ -n "$pkg" ] || errore "Nessuna app indicata."
-  serve_waydroid
-  avvia_android
-  waydroid app launch "$pkg" >>"$LOG" 2>&1 || errore "Non riesco ad avviare $pkg. Dettagli in: $LOG"
-}
-
-cmd_show() {
-  serve_waydroid
-  avvia_android
+  avvia_app "$pkg"
 }
 
 cmd_list() {
-  serve_waydroid
-  avvia_android
-  elenco_pacchetti
+  local f
+  for f in "$APK_DIR"/*.apk; do
+    [ -e "$f" ] || continue
+    basename "${f%.apk}"
+  done
 }
 
 cmd_remove() {
-  local pkg="${1:-}"
+  local pkg="${1:-}" tutto="${2:-}"
   [ -n "$pkg" ] || errore "Nessuna app indicata."
-  serve_waydroid
-  avvia_android
-  waydroid app remove "$pkg" >>"$LOG" 2>&1 || errore "Non riesco a disinstallare $pkg. Dettagli in: $LOG"
-  rm -f "$APPS_DIR/ditto.$pkg.desktop"
+  [ -f "$APK_DIR/$pkg.apk" ] || errore "L'app $pkg non e' installata."
+  rm -f "$APK_DIR/$pkg.apk" "$APPS_DIR/ditto.$pkg.desktop" "$ICON_DIR/$pkg".*
+  if [ "$tutto" = "--dati" ]; then
+    rm -rf "${ANDROID_APP_DATA_DIR:?}/${pkg}_"
+  fi
   avvisa "$pkg e' stata disinstallata."
 }
 
-cmd_stop() {
-  serve_waydroid
-  waydroid session stop >>"$LOG" 2>&1 || true
-  avvisa "Android e' spento."
-}
-
-uso() { sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; }
+uso() { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; }
 
 case "${1:-}" in
   open | install) shift; cmd_open "$@" ;;
-  launch) shift; cmd_launch "$@" ;;
-  show) cmd_show ;;
+  run | launch) shift; avvia_app "${1:-}" ;;
   list) cmd_list ;;
   remove) shift; cmd_remove "$@" ;;
-  stop) cmd_stop ;;
   -h | --help | help | "") uso ;;
-  *) # Permette anche: ditto FILE.apk
-    if [ -f "$1" ]; then cmd_open "$1"; else uso; exit 2; fi ;;
+  *) if [ -f "$1" ]; then cmd_open "$1"; else uso; exit 2; fi ;;
 esac
