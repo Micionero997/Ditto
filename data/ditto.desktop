@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ditto
+GenericName=App Android
+Comment=Installa e apre le app Android
+Comment[en]=Install and run Android apps
+Icon=ditto
+Exec=ditto open %f
+MimeType=application/vnd.android.package-archive;
+Categories=Utility;
+Terminal=false
+StartupNotify=false
