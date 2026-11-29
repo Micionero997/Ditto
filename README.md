@@ -3,7 +3,7 @@
 Installa le app Android su Linux con un doppio click sul file `.apk`, con i servizi Google
 forniti da microG in un ambiente isolato dal resto del sistema.
 
-**Stato: progetto appena iniziato, non ancora utilizzabile.**
+**Stato: prima versione di prova. Funziona il doppio click, microG non è ancora incluso.**
 
 ## Obiettivo
 
@@ -18,6 +18,19 @@ forniti da microG in un ambiente isolato dal resto del sistema.
 2. Doppio click sui file `.apk` e icone nel menu
 3. microG preconfigurato
 4. Pacchetto `.deb` e pagina di download
+
+## Installazione (versione di prova)
+
+```bash
+sudo apt install -y git
+git clone https://github.com/Micionero997/Ditto.git
+cd Ditto
+sudo bash install.sh
+```
+
+L'installatore scarica il motore Android (circa 1 GB) e associa i file `.apk` a Ditto.
+Poi basta un doppio click su un file `.apk`. La prima volta Android impiega circa un minuto
+ad accendersi. Se qualcosa va storto, i dettagli sono in `~/.local/state/ditto/ditto.log`.
 
 ## Controlla se il tuo PC è compatibile
 
